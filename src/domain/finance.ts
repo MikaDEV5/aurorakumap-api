@@ -1,4 +1,9 @@
-import type { OrderStatus, PaymentStatus, PaymentType } from '../db/schema.js';
+import type {
+  AdjustmentType,
+  OrderStatus,
+  PaymentStatus,
+  PaymentType,
+} from '../db/schema.js';
 
 export type FinanceOrderRow = {
   id: string;
@@ -25,10 +30,24 @@ export type FinancePaymentRow = {
   verifiedAt: Date | null;
 };
 
+export type FinanceAdjustmentRow = {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  clientName: string;
+  type: AdjustmentType;
+  amount: number;
+  quantity: number;
+  reason: string;
+  createdAt: Date;
+};
+
 export type MonthlyFinanceBucket = {
   month: string;
   billed: number;
   collected: number;
+  returns: number;
+  refunds: number;
 };
 
 export type FinanceSummaryResult = {
@@ -36,6 +55,11 @@ export type FinanceSummaryResult = {
     totalRevenue: number;
     totalCollected: number;
     totalOutstanding: number;
+    totalReturnsAmount: number;
+    totalReturnsCount: number;
+    totalRefundsAmount: number;
+    totalRefundsCount: number;
+    netRevenue: number;
     pendingVerificationAmount: number;
     pendingVerificationCount: number;
     paidOrdersCount: number;
@@ -64,6 +88,17 @@ export type FinanceSummaryResult = {
     proofUrl: string;
     createdAt: string;
   }>;
+  recentAdjustments: Array<{
+    id: string;
+    orderId: string;
+    orderNumber: string;
+    clientName: string;
+    type: AdjustmentType;
+    amount: number;
+    quantity: number;
+    reason: string;
+    createdAt: string;
+  }>;
 };
 
 function toYearMonth(date: Date): string {
@@ -75,7 +110,9 @@ function toYearMonth(date: Date): string {
 export function computeFinanceSummary(input: {
   orders: FinanceOrderRow[];
   payments: FinancePaymentRow[];
+  adjustments?: FinanceAdjustmentRow[];
 }): FinanceSummaryResult {
+  const adjustments = input.adjustments ?? [];
   const activeOrders = input.orders.filter((o) => o.status !== 'CANCELLED');
 
   let totalRevenue = 0;
@@ -87,7 +124,13 @@ export function computeFinanceSummary(input: {
   const ensureMonth = (month: string) => {
     const existing = monthlyMap.get(month);
     if (existing) return existing;
-    const bucket: MonthlyFinanceBucket = { month, billed: 0, collected: 0 };
+    const bucket: MonthlyFinanceBucket = {
+      month,
+      billed: 0,
+      collected: 0,
+      returns: 0,
+      refunds: 0,
+    };
     monthlyMap.set(month, bucket);
     return bucket;
   };
@@ -136,6 +179,26 @@ export function computeFinanceSummary(input: {
     }
   }
 
+  let totalReturnsAmount = 0;
+  let totalReturnsCount = 0;
+  let totalRefundsAmount = 0;
+  let totalRefundsCount = 0;
+
+  for (const adj of adjustments) {
+    const bucket = ensureMonth(toYearMonth(adj.createdAt));
+    if (adj.type === 'RETURN') {
+      totalReturnsAmount += adj.amount;
+      totalReturnsCount += 1;
+      bucket.returns += adj.amount;
+    } else if (adj.type === 'REFUND') {
+      totalRefundsAmount += adj.amount;
+      totalRefundsCount += 1;
+      bucket.refunds += adj.amount;
+    }
+  }
+
+  const netRevenue = Math.max(0, totalCollected - totalRefundsAmount);
+
   const monthly = Array.from(monthlyMap.values()).sort((a, b) =>
     a.month.localeCompare(b.month),
   );
@@ -157,11 +220,31 @@ export function computeFinanceSummary(input: {
       createdAt: p.createdAt.toISOString(),
     }));
 
+  const recentAdjustments = [...adjustments]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, 25)
+    .map((a) => ({
+      id: a.id,
+      orderId: a.orderId,
+      orderNumber: a.orderNumber,
+      clientName: a.clientName,
+      type: a.type,
+      amount: a.amount,
+      quantity: a.quantity,
+      reason: a.reason,
+      createdAt: a.createdAt.toISOString(),
+    }));
+
   return {
     totals: {
       totalRevenue,
       totalCollected,
       totalOutstanding,
+      totalReturnsAmount,
+      totalReturnsCount,
+      totalRefundsAmount,
+      totalRefundsCount,
+      netRevenue,
       pendingVerificationAmount,
       pendingVerificationCount,
       paidOrdersCount,
@@ -170,5 +253,6 @@ export function computeFinanceSummary(input: {
     monthly,
     outstandingOrders,
     recentPayments,
+    recentAdjustments,
   };
 }

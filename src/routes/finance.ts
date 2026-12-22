@@ -1,10 +1,19 @@
 import { Hono } from 'hono';
+import { zValidator } from '@hono/zod-validator';
+import { z } from 'zod';
 import { and, desc, eq, gte, lte, type SQL } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { companyClients, orderPayments, orders } from '../db/schema.js';
+import { companyClients, orderAdjustments, orderPayments, orders } from '../db/schema.js';
 import { computeFinanceSummary } from '../domain/finance.js';
 import { requireAuth, requireRole, requireCompanyOwner } from '../middleware/auth.js';
 import type { AppVariables } from '../app.js';
+
+const createAdjustmentSchema = z.object({
+  type: z.enum(['RETURN', 'REFUND']),
+  amount: z.number().int().nonnegative(),
+  quantity: z.number().int().nonnegative().optional().default(0),
+  reason: z.string().min(3).max(500),
+});
 
 function parseDateBound(raw: string | undefined, endOfDay: boolean): Date | null {
   if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
@@ -66,13 +75,87 @@ export function createFinanceRoutes() {
       .where(and(...paymentConditions))
       .orderBy(desc(orderPayments.createdAt));
 
+    const adjustmentConditions: SQL[] = [eq(orderAdjustments.companyId, company.id)];
+    if (fromDate) adjustmentConditions.push(gte(orderAdjustments.createdAt, fromDate));
+    if (toDate) adjustmentConditions.push(lte(orderAdjustments.createdAt, toDate));
+
+    const adjustmentRows = await db
+      .select({
+        id: orderAdjustments.id,
+        orderId: orderAdjustments.orderId,
+        orderNumber: orders.orderNumber,
+        clientName: companyClients.name,
+        type: orderAdjustments.type,
+        amount: orderAdjustments.amount,
+        quantity: orderAdjustments.quantity,
+        reason: orderAdjustments.reason,
+        createdAt: orderAdjustments.createdAt,
+      })
+      .from(orderAdjustments)
+      .innerJoin(orders, eq(orderAdjustments.orderId, orders.id))
+      .innerJoin(companyClients, eq(orders.clientId, companyClients.id))
+      .where(and(...adjustmentConditions))
+      .orderBy(desc(orderAdjustments.createdAt));
+
     const summary = computeFinanceSummary({
       orders: orderRows,
       payments: paymentRows,
+      adjustments: adjustmentRows,
     });
 
     return c.json(summary);
   });
+
+  router.get('/orders/:orderId/adjustments', async (c) => {
+    const company = c.get('company')!;
+    const orderId = c.req.param('orderId');
+
+    const rows = await db
+      .select()
+      .from(orderAdjustments)
+      .where(
+        and(eq(orderAdjustments.orderId, orderId), eq(orderAdjustments.companyId, company.id)),
+      )
+      .orderBy(desc(orderAdjustments.createdAt));
+
+    return c.json({ adjustments: rows });
+  });
+
+  router.post(
+    '/orders/:orderId/adjustments',
+    zValidator('json', createAdjustmentSchema),
+    async (c) => {
+      const company = c.get('company')!;
+      const user = c.get('user')!;
+      const orderId = c.req.param('orderId');
+      const input = c.req.valid('json');
+
+      const [order] = await db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(and(eq(orders.id, orderId), eq(orders.companyId, company.id)))
+        .limit(1);
+
+      if (!order) {
+        return c.json({ error: 'Order not found' }, 404);
+      }
+
+      const [created] = await db
+        .insert(orderAdjustments)
+        .values({
+          orderId: order.id,
+          companyId: company.id,
+          type: input.type,
+          amount: input.amount,
+          quantity: input.quantity,
+          reason: input.reason,
+          createdBy: user.id,
+        })
+        .returning();
+
+      return c.json({ adjustment: created }, 201);
+    },
+  );
 
   return router;
 }

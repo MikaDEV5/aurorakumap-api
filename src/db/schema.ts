@@ -38,6 +38,7 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'DEADLINE_OVERDUE',
   'COMPLAINT_CREATED',
 ]);
+export const adjustmentTypeEnum = pgEnum('adjustment_type', ['RETURN', 'REFUND']);
 
 export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -279,9 +280,26 @@ export const notifications = pgTable('notifications', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const orderAdjustments = pgTable('order_adjustments', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  orderId: uuid('order_id')
+    .notNull()
+    .references(() => orders.id, { onDelete: 'cascade' }),
+  companyId: uuid('company_id')
+    .notNull()
+    .references(() => companies.id, { onDelete: 'cascade' }),
+  type: adjustmentTypeEnum('type').notNull(),
+  amount: integer('amount').notNull().default(0),
+  quantity: integer('quantity').notNull().default(0),
+  reason: text('reason').notNull(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 export type OrderStatus = (typeof orderStatusEnum.enumValues)[number];
 export type UserRole = (typeof userRoleEnum.enumValues)[number];
 export type PaymentScheme = (typeof paymentSchemeEnum.enumValues)[number];
 export type PaymentType = (typeof paymentTypeEnum.enumValues)[number];
 export type PaymentStatus = (typeof paymentStatusEnum.enumValues)[number];
 export type ComplaintStatus = (typeof complaintStatusEnum.enumValues)[number];
+export type AdjustmentType = (typeof adjustmentTypeEnum.enumValues)[number];
