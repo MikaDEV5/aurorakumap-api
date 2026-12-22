@@ -15,6 +15,7 @@ import { createInvoiceRoutes } from './routes/invoices.js';
 import { createNotificationRoutes } from './routes/notifications.js';
 import { runDeadlineReminders } from './jobs/deadline-reminder.js';
 import { DomainError } from './domain/errors.js';
+import { auth } from './lib/better-auth.js';
 
 export type AppVariables = {
   user?: {
@@ -48,6 +49,7 @@ export function createApp() {
   app.get('/health', (c) => c.json({ status: 'ok' }));
 
   app.route('/api/auth', createAuthRoutes());
+  app.on(['POST', 'GET'], '/api/auth/*', (c) => auth.handler(c.req.raw));
   app.route('/api/companies', createCompanyRoutes());
   app.route('/api/public/companies', createPublicCompanyRoutes());
   app.route('/api/public/companies', createPublicOrderRoutes());

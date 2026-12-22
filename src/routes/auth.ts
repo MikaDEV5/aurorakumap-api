@@ -1,24 +1,12 @@
 import { Hono } from 'hono';
-import { setCookie, deleteCookie } from 'hono/cookie';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { adminInvites, passwordTokens, users } from '../db/schema.js';
-import {
-  SESSION_COOKIE_NAME,
-  hashPassword,
-  signSessionToken,
-  verifyPassword,
-} from '../lib/auth.js';
+import { accounts, adminInvites, passwordTokens, users } from '../db/schema.js';
+import { hashPassword } from '../lib/auth.js';
 import { requireAuth } from '../middleware/auth.js';
-import { env } from '../env.js';
 import type { AppVariables } from '../app.js';
-
-const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-});
 
 const acceptInviteSchema = z.object({
   token: z.string().min(16),
@@ -33,55 +21,6 @@ const setPasswordSchema = z.object({
 
 export function createAuthRoutes() {
   const router = new Hono<{ Variables: AppVariables }>();
-
-  router.post('/login', zValidator('json', loginSchema), async (c) => {
-    const { email, password } = c.req.valid('json');
-    const normalizedEmail = email.trim().toLowerCase();
-
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, normalizedEmail))
-      .limit(1);
-
-    if (!user) {
-      return c.json({ error: 'Email atau password salah' }, 401);
-    }
-
-    const valid = await verifyPassword(password, user.passwordHash);
-    if (!valid) {
-      return c.json({ error: 'Email atau password salah' }, 401);
-    }
-
-    const token = await signSessionToken({
-      userId: user.id,
-      role: user.role,
-      email: user.email,
-      name: user.name,
-    });
-
-    setCookie(c, SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure: env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7,
-    });
-
-    return c.json({
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
-    });
-  });
-
-  router.post('/logout', (c) => {
-    deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
-    return c.json({ ok: true });
-  });
 
   router.get('/me', requireAuth, (c) => {
     return c.json({ user: c.get('user') });
@@ -126,7 +65,7 @@ export function createAuthRoutes() {
         .values({
           name: name.trim(),
           email: normalizedEmail,
-          passwordHash,
+          emailVerified: true,
           role: 'ADMIN',
           isActive: true,
         })
@@ -137,27 +76,19 @@ export function createAuthRoutes() {
           role: users.role,
         });
 
+      await tx.insert(accounts).values({
+        accountId: user.id,
+        providerId: 'credential',
+        userId: user.id,
+        password: passwordHash,
+      });
+
       await tx
         .update(adminInvites)
         .set({ usedAt: now })
         .where(eq(adminInvites.id, invite.id));
 
       return user;
-    });
-
-    const sessionToken = await signSessionToken({
-      userId: createdUser.id,
-      role: createdUser.role,
-      email: createdUser.email,
-      name: createdUser.name,
-    });
-
-    setCookie(c, SESSION_COOKIE_NAME, sessionToken, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure: env.NODE_ENV === 'production',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7,
     });
 
     return c.json({ user: createdUser }, 201);
@@ -188,8 +119,33 @@ export function createAuthRoutes() {
     await db.transaction(async (tx) => {
       await tx
         .update(users)
-        .set({ passwordHash, isActive: true })
+        .set({ isActive: true, emailVerified: true, updatedAt: now })
         .where(eq(users.id, record.userId));
+
+      const [existingAccount] = await tx
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(
+          and(
+            eq(accounts.userId, record.userId),
+            eq(accounts.providerId, 'credential'),
+          ),
+        )
+        .limit(1);
+
+      if (existingAccount) {
+        await tx
+          .update(accounts)
+          .set({ password: passwordHash, updatedAt: now })
+          .where(eq(accounts.id, existingAccount.id));
+      } else {
+        await tx.insert(accounts).values({
+          accountId: record.userId,
+          providerId: 'credential',
+          userId: record.userId,
+          password: passwordHash,
+        });
+      }
 
       await tx
         .update(passwordTokens)

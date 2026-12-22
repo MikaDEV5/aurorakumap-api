@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { eq } from 'drizzle-orm';
 import { db, pool } from './index.js';
-import { users } from './schema.js';
+import { accounts, users } from './schema.js';
 import { hashPassword } from '../lib/auth.js';
 
 async function seed() {
@@ -16,12 +16,24 @@ async function seed() {
   }
 
   const passwordHash = await hashPassword(password);
-  await db.insert(users).values({
-    name,
-    email,
-    passwordHash,
-    role: 'ADMIN',
-    isActive: true,
+  await db.transaction(async (tx) => {
+    const [user] = await tx
+      .insert(users)
+      .values({
+        name,
+        email,
+        emailVerified: true,
+        role: 'ADMIN',
+        isActive: true,
+      })
+      .returning();
+
+    await tx.insert(accounts).values({
+      accountId: user.id,
+      providerId: 'credential',
+      userId: user.id,
+      password: passwordHash,
+    });
   });
 
   console.log(`Seeded initial admin user: ${email}`);

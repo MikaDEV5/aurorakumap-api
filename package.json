@@ -17,6 +17,7 @@
     "@hono/node-server": "^1.13.7",
     "@hono/zod-validator": "^0.4.2",
     "bcryptjs": "^2.4.3",
+    "better-auth": "^1.7.31",
     "cloudinary": "^2.5.1",
     "dotenv": "^16.4.7",
     "drizzle-orm": "^0.38.4",

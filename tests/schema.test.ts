@@ -5,6 +5,9 @@ import { createApp } from '../src/app.js';
 describe('schema & health check', () => {
   it('exports all required tables and order pricing columns', () => {
     expect(schema.users).toBeDefined();
+    expect(schema.sessions).toBeDefined();
+    expect(schema.accounts).toBeDefined();
+    expect(schema.verifications).toBeDefined();
     expect(schema.adminInvites).toBeDefined();
     expect(schema.passwordTokens).toBeDefined();
     expect(schema.companies).toBeDefined();

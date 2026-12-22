@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { Database } from '../db/index.js';
-import { companyClients, passwordTokens, users } from '../db/schema.js';
+import { accounts, companyClients, passwordTokens, users } from '../db/schema.js';
 import { hashPassword } from '../lib/auth.js';
 
 export type EnsureClientInput = {
@@ -47,11 +47,18 @@ export async function ensureClientAccount(
       .values({
         name: input.name.trim(),
         email: normalizedEmail,
-        passwordHash,
+        emailVerified: false,
         role: 'CLIENT',
         isActive: false,
       })
       .returning();
+
+    await tx.insert(accounts).values({
+      accountId: user.id,
+      providerId: 'credential',
+      userId: user.id,
+      password: passwordHash,
+    });
 
     activationToken = crypto.randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);

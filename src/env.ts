@@ -6,6 +6,8 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   DATABASE_URL: z.string().min(1).default('postgresql://postgres:postgres@localhost:5432/arqisya'),
   JWT_SECRET: z.string().min(16).default('dev-secret-change-this-in-production-32chars'),
+  BETTER_AUTH_SECRET: z.string().min(16).default('dev-better-auth-secret-change-me-32chars'),
+  BETTER_AUTH_URL: z.string().url().default('http://localhost:4000'),
   WEB_APP_URL: z.string().url().default('http://localhost:3000'),
   CLOUDINARY_CLOUD_NAME: z.string().default(''),
   CLOUDINARY_API_KEY: z.string().default(''),

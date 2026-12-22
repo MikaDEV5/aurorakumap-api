@@ -1,36 +1,24 @@
-import { getCookie } from 'hono/cookie';
 import type { MiddlewareHandler } from 'hono';
 import { eq } from 'drizzle-orm';
 import { db as defaultDb, type Database } from '../db/index.js';
 import { companies, type UserRole } from '../db/schema.js';
-import { SESSION_COOKIE_NAME, verifySessionToken } from '../lib/auth.js';
+import { auth } from '../lib/better-auth.js';
 import type { AppVariables } from '../app.js';
 
 type Env = { Variables: AppVariables };
 
 export const requireAuth: MiddlewareHandler<Env> = async (c, next) => {
-  let token = getCookie(c, SESSION_COOKIE_NAME);
-  if (!token) {
-    const authHeader = c.req.header('Authorization');
-    if (authHeader?.startsWith('Bearer ')) {
-      token = authHeader.slice(7).trim();
-    }
-  }
-
-  if (!token) {
+  const session = await auth.api.getSession({ headers: c.req.raw.headers });
+  if (!session?.user) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
 
-  const payload = await verifySessionToken(token);
-  if (!payload) {
-    return c.json({ error: 'Unauthorized' }, 401);
-  }
-
+  const role = (session.user as { role?: string }).role;
   c.set('user', {
-    id: payload.userId,
-    role: payload.role,
-    email: payload.email,
-    name: payload.name,
+    id: session.user.id,
+    role: role === 'ADMIN' ? 'ADMIN' : 'CLIENT',
+    email: session.user.email,
+    name: session.user.name,
   });
 
   await next();
