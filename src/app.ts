@@ -13,6 +13,7 @@ import { createAdminPaymentRoutes, createClientPaymentRoutes } from './routes/pa
 import { createAdminComplaintRoutes, createClientComplaintRoutes } from './routes/complaints.js';
 import { createInvoiceRoutes } from './routes/invoices.js';
 import { createNotificationRoutes } from './routes/notifications.js';
+import { createFinanceRoutes } from './routes/finance.js';
 import { runDeadlineReminders } from './jobs/deadline-reminder.js';
 import { DomainError } from './domain/errors.js';
 import { auth } from './lib/better-auth.js';
@@ -59,6 +60,7 @@ export function createApp() {
   app.route('/api/admin', createAdminPaymentRoutes());
   app.route('/api/admin', createAdminComplaintRoutes());
   app.route('/api/admin', createNotificationRoutes());
+  app.route('/api/admin', createFinanceRoutes());
 
   app.route('/api/client', createClientOrderRoutes());
   app.route('/api/client', createClientPaymentRoutes());
