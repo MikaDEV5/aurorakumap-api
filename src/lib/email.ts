@@ -1,4 +1,3 @@
-import { Resend } from 'resend';
 import nodemailer from 'nodemailer';
 import { env } from '../env.js';
 
@@ -11,37 +10,25 @@ export type SendEmailInput = {
 export type Mailer = (input: SendEmailInput) => Promise<void>;
 
 export async function defaultMailer(input: SendEmailInput): Promise<void> {
-  if (env.RESEND_API_KEY) {
-    const resend = new Resend(env.RESEND_API_KEY);
-    const { error } = await resend.emails.send({
-      from: env.EMAIL_FROM,
-      to: input.to,
-      subject: input.subject,
-      html: input.html,
-    });
-    if (error) {
-      throw new Error(error.message);
-    }
+  if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
+    console.info(`[Email Dev Log] To: ${input.to} | Subject: ${input.subject}`);
     return;
   }
 
-  if (env.SMTP_HOST) {
-    const transporter = nodemailer.createTransport({
-      host: env.SMTP_HOST,
-      port: env.SMTP_PORT,
-      secure: env.SMTP_PORT === 465,
-      auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
-    });
-    await transporter.sendMail({
-      from: env.EMAIL_FROM,
-      to: input.to,
-      subject: input.subject,
-      html: input.html,
-    });
-    return;
-  }
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: env.GMAIL_USER,
+      pass: env.GMAIL_APP_PASSWORD,
+    },
+  });
 
-  console.info(`[Email Dev Log] To: ${input.to} | Subject: ${input.subject}`);
+  await transporter.sendMail({
+    from: env.EMAIL_FROM || env.GMAIL_USER,
+    to: input.to,
+    subject: input.subject,
+    html: input.html,
+  });
 }
 
 export async function sendEmailSafe(
