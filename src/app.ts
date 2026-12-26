@@ -42,7 +42,7 @@ export function createApp() {
     cors({
       origin: env.WEB_APP_URL,
       credentials: true,
-      allowHeaders: ['Content-Type', 'Authorization', 'X-Company-Id', 'X-Cron-Secret'],
+      allowHeaders: ['Content-Type', 'Authorization', 'X-Company-Id', 'X-Cron-Secret', 'X-Timezone'],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     }),
   );
