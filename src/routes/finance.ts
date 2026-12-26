@@ -131,13 +131,24 @@ export function createFinanceRoutes() {
       const input = c.req.valid('json');
 
       const [order] = await db
-        .select({ id: orders.id })
+        .select({ id: orders.id, paidAmount: orders.paidAmount })
         .from(orders)
         .where(and(eq(orders.id, orderId), eq(orders.companyId, company.id)))
         .limit(1);
 
       if (!order) {
         return c.json({ error: 'Order not found' }, 404);
+      }
+
+      if (input.type === 'REFUND') {
+        const prior = await db
+          .select({ amount: orderAdjustments.amount })
+          .from(orderAdjustments)
+          .where(and(eq(orderAdjustments.orderId, order.id), eq(orderAdjustments.type, 'REFUND')));
+        const refunded = prior.reduce((sum, r) => sum + r.amount, 0);
+        if (refunded + input.amount > order.paidAmount) {
+          return c.json({ error: 'Refund melebihi jumlah yang sudah dibayar' }, 400);
+        }
       }
 
       const [created] = await db

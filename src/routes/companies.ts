@@ -1,3 +1,4 @@
+import { cloudinaryUrlSchema } from '../lib/security.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -12,7 +13,7 @@ const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const createCompanySchema = z.object({
   name: z.string().min(2).max(120),
   slug: z.string().min(2).max(80).regex(slugRegex, 'Slug hanya boleh huruf kecil, angka, dan tanda hubung'),
-  logoUrl: z.string().url().optional().nullable(),
+  logoUrl: cloudinaryUrlSchema.optional().nullable(),
   address: z.string().max(500).optional().nullable(),
   phone: z.string().max(40).optional().nullable(),
   email: z.string().email().optional().nullable(),

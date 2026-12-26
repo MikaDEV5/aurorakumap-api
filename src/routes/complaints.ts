@@ -1,3 +1,4 @@
+import { cloudinaryUrlSchema } from '../lib/security.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -22,7 +23,7 @@ import type { AppVariables } from '../app.js';
 
 const createComplaintSchema = z.object({
   description: z.string().min(5).max(2000),
-  imageUrls: z.array(z.string().url()).max(5).optional().default([]),
+  imageUrls: z.array(cloudinaryUrlSchema).max(5).optional().default([]),
 });
 
 const resolveComplaintSchema = z.object({

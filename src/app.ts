@@ -17,6 +17,7 @@ import { createFinanceRoutes } from './routes/finance.js';
 import { runDeadlineReminders } from './jobs/deadline-reminder.js';
 import { DomainError } from './domain/errors.js';
 import { auth } from './lib/better-auth.js';
+import { rateLimit, safeEqual, securityHeaders } from './lib/security.js';
 
 export type AppVariables = {
   user?: {
@@ -37,6 +38,8 @@ export type AppVariables = {
 export function createApp() {
   const app = new Hono<{ Variables: AppVariables }>();
 
+  app.use('*', securityHeaders);
+
   app.use(
     '/api/*',
     cors({
@@ -48,6 +51,12 @@ export function createApp() {
   );
 
   app.get('/health', (c) => c.json({ status: 'ok' }));
+
+  app.use('/api/auth/sign-in/*', rateLimit({ windowMs: 15 * 60_000, max: 10, key: 'login' }));
+  app.use('/api/auth/request-password-reset', rateLimit({ windowMs: 15 * 60_000, max: 5, key: 'reset' }));
+  app.use('/api/auth/accept-invite', rateLimit({ windowMs: 15 * 60_000, max: 10, key: 'invite' }));
+  app.use('/api/auth/set-password', rateLimit({ windowMs: 15 * 60_000, max: 10, key: 'setpw' }));
+  app.use('/api/public/companies/:slug/orders', rateLimit({ windowMs: 10 * 60_000, max: 10, key: 'puborder' }));
 
   app.route('/api/auth', createAuthRoutes());
   app.on(['POST', 'GET'], '/api/auth/*', (c) => auth.handler(c.req.raw));
@@ -70,7 +79,7 @@ export function createApp() {
 
   app.post('/api/internal/cron/deadlines', async (c) => {
     const secret = c.req.header('X-Cron-Secret');
-    if (!secret || secret !== env.CRON_SECRET) {
+    if (!secret || !safeEqual(secret, env.CRON_SECRET)) {
       return c.json({ error: 'Unauthorized' }, 401);
     }
     const result = await runDeadlineReminders();

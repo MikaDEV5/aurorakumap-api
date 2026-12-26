@@ -1,3 +1,4 @@
+import { cloudinaryUrlSchema } from '../lib/security.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -78,12 +79,12 @@ const quoteOrderSchema = z.object({
 
 const statusUpdateSchema = z.object({
   status: z.enum(['IN_PRODUCTION', 'READY_TO_SHIP', 'IN_TRANSIT', 'CANCELLED']),
-  finishedProofUrl: z.string().url().optional(),
+  finishedProofUrl: cloudinaryUrlSchema.optional(),
   note: z.string().max(1000).optional(),
 });
 
 const confirmDeliverySchema = z.object({
-  deliveryProofUrl: z.string().url(),
+  deliveryProofUrl: cloudinaryUrlSchema,
   note: z.string().max(1000).optional(),
 });
 

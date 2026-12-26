@@ -14,31 +14,33 @@
     "db:seed": "tsx src/db/seed.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^1.13.7",
-    "@hono/zod-validator": "^0.4.2",
+    "@hono/node-server": "^2.2.0",
+    "@hono/zod-validator": "^0.9.2",
     "bcryptjs": "^2.4.3",
     "better-auth": "^1.7.31",
     "cloudinary": "^2.5.1",
     "dotenv": "^16.4.7",
-    "drizzle-orm": "^0.38.4",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.6.16",
     "jose": "^5.9.6",
-    "node-cron": "^3.0.3",
-    "nodemailer": "^6.9.16",
+    "node-cron": "^4.6.2",
+    "nodemailer": "^11.4.0",
     "pdfkit": "^0.15.2",
     "pg": "^8.13.1",
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.10.5",
     "@types/node-cron": "^3.0.11",
     "@types/nodemailer": "^6.4.17",
     "@types/pdfkit": "^0.13.7",
     "@types/pg": "^8.11.10",
-    "drizzle-kit": "^0.30.1",
+    "drizzle-kit": "^0.31.11",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",
-    "vitest": "^2.1.8"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

@@ -43,8 +43,9 @@ export const auth = betterAuth({
       generateId: () => crypto.randomUUID(),
     },
     defaultCookieAttributes: {
-      sameSite: 'lax',
-      secure: env.NODE_ENV === 'production',
+      sameSite: env.COOKIE_SAME_SITE,
+      secure: env.NODE_ENV === 'production' || env.COOKIE_SAME_SITE === 'none',
+      httpOnly: true,
     },
   },
 });

@@ -1,3 +1,4 @@
+import { cloudinaryUrlSchema } from '../lib/security.js';
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
@@ -22,7 +23,7 @@ import type { AppVariables } from '../app.js';
 const createPaymentSchema = z.object({
   type: z.enum(['DP', 'FINAL', 'FULL']),
   amount: z.number().int().positive(),
-  proofUrl: z.string().url(),
+  proofUrl: cloudinaryUrlSchema,
 });
 
 const rejectPaymentSchema = z.object({
@@ -52,6 +53,11 @@ export function createClientPaymentRoutes() {
 
       if (!row || row.client.userId !== user.id) {
         return c.json({ error: 'Order not found' }, 404);
+      }
+
+      const remainingDue = row.order.totalAmount - row.order.paidAmount;
+      if (input.amount > remainingDue) {
+        return c.json({ error: 'Nominal melebihi sisa tagihan' }, 400);
       }
 
       const [payment] = await db.transaction(async (tx) => {
