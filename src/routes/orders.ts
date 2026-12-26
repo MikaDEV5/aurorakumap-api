@@ -19,6 +19,8 @@ import { calculateOrderTotals } from '../domain/pricing.js';
 import { assertOrderTransition, classifyDeadline } from '../domain/order-state.js';
 import { ensureClientAccount } from '../domain/clients.js';
 import { sendEmailSafe } from '../lib/email.js';
+import { renderEmailHtml } from '../lib/email-templates.js';
+import { buildOrderInvoiceAttachment } from '../lib/invoice-attachment.js';
 import { requireAuth, requireRole, requireCompanyOwner } from '../middleware/auth.js';
 import { env } from '../env.js';
 import type { AppVariables } from '../app.js';
@@ -245,23 +247,56 @@ export function createPublicOrderRoutes() {
       await sendEmailSafe({
         to: adminRecipient,
         subject: `[${company.name}] Pesanan Baru ${result.order.orderNumber}`,
-        html: `<p>Pesanan baru masuk dari <strong>${input.clientName}</strong> (${input.clientEmail}).</p>
-               <p>Nomor Pesanan: <strong>${result.order.orderNumber}</strong></p>
-               <p><a href="${env.WEB_APP_URL}/admin/orders/${result.order.id}">Buka di Dashboard Admin</a></p>`,
+        html: renderEmailHtml({
+          companyName: company.name,
+          badge: { label: 'Pesanan Baru', tone: 'brand' },
+          title: `Permintaan Pesanan ${result.order.orderNumber}`,
+          paragraphs: [
+            `Pesanan baru masuk dari landing page oleh ${input.clientName}. Mohon periksa spesifikasi dan tetapkan harga, skema pembayaran, serta deadline produksi.`,
+          ],
+          details: [
+            { label: 'Nomor Pesanan', value: result.order.orderNumber },
+            { label: 'Pemesan', value: input.clientName },
+            { label: 'Instansi', value: input.institutionName ?? '-' },
+            { label: 'Email Client', value: input.clientEmail },
+            { label: 'Jumlah Item', value: `${input.items.length} item` },
+          ],
+          cta: {
+            label: 'Tinjau di Dashboard Admin',
+            url: `${env.WEB_APP_URL}/admin/orders/${result.order.id}`,
+          },
+        }),
       });
     }
-
-    const activationHtml = result.clientInfo.activationToken
-      ? `<p>Aktifkan akun Anda untuk memantau status pesanan & mengunduh invoice: <a href="${env.WEB_APP_URL}/set-password?token=${result.clientInfo.activationToken}">Buat Password</a></p>`
-      : `<p>Masuk ke Dashboard Client untuk memantau pesanan: <a href="${env.WEB_APP_URL}/login">${env.WEB_APP_URL}/login</a></p>`;
 
     await sendEmailSafe({
       to: input.clientEmail,
       subject: `[${company.name}] Konfirmasi Pesanan ${result.order.orderNumber}`,
-      html: `<p>Halo ${input.clientName}, terima kasih atas pesanan Anda di <strong>${company.name}</strong>.</p>
-             <p>Nomor Pesanan: <strong>${result.order.orderNumber}</strong></p>
-             <p>Tim kami akan segera memeriksa spesifikasi dan mengirimkan invoice beserta tanggal deadline.</p>
-             ${activationHtml}`,
+      html: renderEmailHtml({
+        companyName: company.name,
+        badge: { label: 'Request Diterima', tone: 'brand' },
+        title: `Konfirmasi Pesanan ${result.order.orderNumber}`,
+        greeting: `Halo ${input.clientName},`,
+        paragraphs: [
+          `Terima kasih telah mengajukan pesanan di ${company.name}. Tim kami akan segera memeriksa spesifikasi dan mengirimkan invoice resmi beserta jadwal deadline produksi.`,
+          result.clientInfo.activationToken
+            ? 'Karena ini pesanan pertama Anda, silakan buat password untuk memantau status pesanan dan mengunduh invoice dari Dashboard Client.'
+            : 'Anda dapat masuk ke Dashboard Client untuk memantau perkembangan pesanan ini.',
+        ],
+        details: [
+          { label: 'Nomor Pesanan', value: result.order.orderNumber },
+          { label: 'Jumlah Item', value: `${input.items.length} item` },
+        ],
+        cta: result.clientInfo.activationToken
+          ? {
+              label: 'Buat Password Akun Client',
+              url: `${env.WEB_APP_URL}/set-password?token=${result.clientInfo.activationToken}`,
+            }
+          : {
+              label: 'Masuk ke Dashboard Client',
+              url: `${env.WEB_APP_URL}/login`,
+            },
+      }),
     });
 
     return c.json({ order: result.order }, 201);
@@ -428,16 +463,61 @@ export function createAdminOrderRoutes() {
       return { order, clientInfo };
     });
 
-    const activationHtml = result.clientInfo.activationToken
-      ? `<p>Aktifkan akun Anda untuk memantau status, unduh invoice, dan upload bukti pembayaran: <a href="${env.WEB_APP_URL}/set-password?token=${result.clientInfo.activationToken}">Buat Password</a></p>`
-      : `<p>Masuk ke Dashboard Client: <a href="${env.WEB_APP_URL}/login">${env.WEB_APP_URL}/login</a></p>`;
+    const invoiceAttachment = issueNow
+      ? await buildOrderInvoiceAttachment(result.order.id)
+      : null;
 
     await sendEmailSafe({
       to: input.clientEmail,
       subject: `[${company.name}] Pesanan Dibuat: ${result.order.orderNumber}`,
-      html: `<p>Halo ${input.clientName}, pesanan Anda telah dicatat di <strong>${company.name}</strong>.</p>
-             <p>Nomor Pesanan: <strong>${result.order.orderNumber}</strong></p>
-             ${activationHtml}`,
+      html: renderEmailHtml({
+        companyName: company.name,
+        badge: { label: issueNow ? 'Invoice Terbit' : 'Pesanan Tercatat', tone: 'brand' },
+        title: `Pesanan ${result.order.orderNumber}`,
+        greeting: `Halo ${input.clientName},`,
+        paragraphs: [
+          `Pesanan Anda telah dicatat oleh tim ${company.name}.`,
+          invoiceAttachment
+            ? 'Invoice resmi dalam format PDF telah kami lampirkan pada email ini.'
+            : 'Kami akan segera mengirimkan rincian harga dan invoice setelah pemeriksaan selesai.',
+        ],
+        details: [
+          { label: 'Nomor Pesanan', value: result.order.orderNumber },
+          ...(issueNow
+            ? [
+                {
+                  label: 'Total Tagihan',
+                  value: `Rp ${result.order.totalAmount.toLocaleString('id-ID')}`,
+                },
+                {
+                  label: 'Deadline',
+                  value: result.order.deadlineAt
+                    ? result.order.deadlineAt.toISOString().slice(0, 10)
+                    : '-',
+                },
+              ]
+            : []),
+        ],
+        previews: invoiceAttachment
+          ? [
+              {
+                kind: 'pdf',
+                label: invoiceAttachment.filename,
+                url: `${env.WEB_APP_URL}/client/orders/${result.order.id}`,
+              },
+            ]
+          : undefined,
+        cta: result.clientInfo.activationToken
+          ? {
+              label: 'Buat Password & Buka Pesanan',
+              url: `${env.WEB_APP_URL}/set-password?token=${result.clientInfo.activationToken}`,
+            }
+          : {
+              label: 'Buka Dashboard Client',
+              url: `${env.WEB_APP_URL}/client/orders/${result.order.id}`,
+            },
+      }),
+      attachments: invoiceAttachment ? [invoiceAttachment] : undefined,
     });
 
     return c.json({ order: result.order }, 201);
@@ -540,14 +620,46 @@ export function createAdminOrderRoutes() {
       .limit(1);
 
     if (client) {
+      const invoiceAttachment = await buildOrderInvoiceAttachment(updated.id);
       await sendEmailSafe({
         to: client.email,
         subject: `[${company.name}] Invoice Terbit: ${updated.orderNumber}`,
-        html: `<p>Halo ${client.name}, harga dan deadline untuk pesanan <strong>${updated.orderNumber}</strong> sudah ditetapkan.</p>
-               <p>Total: <strong>Rp ${updated.totalAmount.toLocaleString('id-ID')}</strong></p>
-               <p>Skema Pembayaran: <strong>${updated.paymentScheme}</strong> (${updated.paymentScheme === 'DP' ? `DP Rp ${updated.dpAmount.toLocaleString('id-ID')}` : 'Lunas'})</p>
-               <p>Deadline: <strong>${deadlineDate.toISOString().slice(0, 10)}</strong></p>
-               <p><a href="${env.WEB_APP_URL}/client/orders/${updated.id}">Lihat Invoice & Upload Bukti Bayar</a></p>`,
+        html: renderEmailHtml({
+          companyName: company.name,
+          badge: { label: 'Menunggu Pembayaran', tone: 'warning' },
+          title: `Invoice ${updated.orderNumber} Telah Terbit`,
+          greeting: `Halo ${client.name},`,
+          paragraphs: [
+            'Harga, skema pembayaran, dan tanggal deadline produksi untuk pesanan Anda sudah ditetapkan.',
+            'File invoice PDF resmi terlampir pada email ini. Silakan lakukan pembayaran dan unggah bukti transfer melalui Dashboard Client.',
+          ],
+          details: [
+            { label: 'Nomor Invoice', value: updated.orderNumber },
+            { label: 'Total Tagihan', value: `Rp ${updated.totalAmount.toLocaleString('id-ID')}` },
+            {
+              label: 'Skema Pembayaran',
+              value:
+                updated.paymentScheme === 'DP'
+                  ? `DP (Rp ${updated.dpAmount.toLocaleString('id-ID')})`
+                  : 'Bayar Lunas',
+            },
+            { label: 'Deadline Produksi', value: deadlineDate.toISOString().slice(0, 10) },
+          ],
+          previews: invoiceAttachment
+            ? [
+                {
+                  kind: 'pdf',
+                  label: invoiceAttachment.filename,
+                  url: `${env.WEB_APP_URL}/client/orders/${updated.id}`,
+                },
+              ]
+            : undefined,
+          cta: {
+            label: 'Lihat Invoice & Upload Bukti Bayar',
+            url: `${env.WEB_APP_URL}/client/orders/${updated.id}`,
+          },
+        }),
+        attachments: invoiceAttachment ? [invoiceAttachment] : undefined,
       });
     }
 
@@ -618,17 +730,61 @@ export function createAdminOrderRoutes() {
 
     if (client) {
       const remaining = Math.max(0, updated.totalAmount - updated.paidAmount);
-      const extraInfo =
-        input.status === 'READY_TO_SHIP' && remaining > 0
-          ? `<p>Mohon selesaikan pelunasan sebesar <strong>Rp ${remaining.toLocaleString('id-ID')}</strong> sebelum pengiriman.</p>`
-          : '';
+      const invoiceAttachment = await buildOrderInvoiceAttachment(updated.id);
+      const previews: Array<{ kind: 'image' | 'pdf'; label: string; url: string }> = [];
+
+      if (updated.finishedProofUrl && (input.status === 'READY_TO_SHIP' || input.status === 'IN_TRANSIT')) {
+        previews.push({
+          kind: 'image',
+          label: 'Foto Bukti Barang Selesai',
+          url: updated.finishedProofUrl,
+        });
+      }
+      if (invoiceAttachment) {
+        previews.push({
+          kind: 'pdf',
+          label: invoiceAttachment.filename,
+          url: `${env.WEB_APP_URL}/client/orders/${updated.id}`,
+        });
+      }
 
       await sendEmailSafe({
         to: client.email,
         subject: `[${company.name}] Update Status ${updated.orderNumber}: ${updated.status}`,
-        html: `<p>Halo ${client.name}, status pesanan <strong>${updated.orderNumber}</strong> berubah menjadi <strong>${updated.status}</strong>.</p>
-               ${extraInfo}
-               <p><a href="${env.WEB_APP_URL}/client/orders/${updated.id}">Buka Dashboard Client</a></p>`,
+        html: renderEmailHtml({
+          companyName: company.name,
+          badge: {
+            label: updated.status,
+            tone:
+              updated.status === 'CANCELLED'
+                ? 'danger'
+                : updated.status === 'READY_TO_SHIP'
+                  ? 'success'
+                  : 'brand',
+          },
+          title: `Status Pesanan Diperbarui`,
+          greeting: `Halo ${client.name},`,
+          paragraphs: [
+            `Status pesanan ${updated.orderNumber} kini berubah menjadi ${updated.status}.`,
+            ...(input.status === 'READY_TO_SHIP' && remaining > 0
+              ? [
+                  `Mohon selesaikan pelunasan sebesar Rp ${remaining.toLocaleString('id-ID')} agar pesanan dapat segera dikirim.`,
+                ]
+              : []),
+            ...(input.note ? [`Catatan: ${input.note}`] : []),
+          ],
+          details: [
+            { label: 'Nomor Pesanan', value: updated.orderNumber },
+            { label: 'Status Terbaru', value: updated.status },
+            { label: 'Sisa Tagihan', value: `Rp ${remaining.toLocaleString('id-ID')}` },
+          ],
+          previews: previews.length > 0 ? previews : undefined,
+          cta: {
+            label: 'Buka Dashboard Client',
+            url: `${env.WEB_APP_URL}/client/orders/${updated.id}`,
+          },
+        }),
+        attachments: invoiceAttachment ? [invoiceAttachment] : undefined,
       });
     }
 

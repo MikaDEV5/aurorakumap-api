@@ -1,17 +1,27 @@
 import nodemailer from 'nodemailer';
 import { env } from '../env.js';
 
+export type EmailAttachment = {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
+};
+
 export type SendEmailInput = {
   to: string;
   subject: string;
   html: string;
+  attachments?: EmailAttachment[];
 };
 
 export type Mailer = (input: SendEmailInput) => Promise<void>;
 
 export async function defaultMailer(input: SendEmailInput): Promise<void> {
   if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
-    console.info(`[Email Dev Log] To: ${input.to} | Subject: ${input.subject}`);
+    const attachmentNote = input.attachments?.length
+      ? ` | Attachments: ${input.attachments.map((a) => a.filename).join(', ')}`
+      : '';
+    console.info(`[Email Dev Log] To: ${input.to} | Subject: ${input.subject}${attachmentNote}`);
     return;
   }
 
@@ -28,6 +38,11 @@ export async function defaultMailer(input: SendEmailInput): Promise<void> {
     to: input.to,
     subject: input.subject,
     html: input.html,
+    attachments: input.attachments?.map((att) => ({
+      filename: att.filename,
+      content: att.content,
+      contentType: att.contentType ?? 'application/pdf',
+    })),
   });
 }
 

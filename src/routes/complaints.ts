@@ -15,6 +15,7 @@ import {
 } from '../db/schema.js';
 import { assertOrderTransition } from '../domain/order-state.js';
 import { sendEmailSafe } from '../lib/email.js';
+import { renderEmailHtml } from '../lib/email-templates.js';
 import { requireAuth, requireRole, requireCompanyOwner } from '../middleware/auth.js';
 import { env } from '../env.js';
 import type { AppVariables } from '../app.js';
@@ -118,9 +119,24 @@ export function createClientComplaintRoutes() {
         await sendEmailSafe({
           to: adminEmail,
           subject: `[${row.company.name}] Komplain Baru — ${row.order.orderNumber}`,
-          html: `<p>${row.client.name} mengajukan komplain untuk pesanan <strong>${row.order.orderNumber}</strong>.</p>
-                 <p>${input.description}</p>
-                 <p><a href="${env.WEB_APP_URL}/admin/orders/${row.order.id}">Tindak Lanjuti di Dashboard Admin</a></p>`,
+          html: renderEmailHtml({
+            companyName: row.company.name,
+            badge: { label: 'Komplain Baru', tone: 'danger' },
+            title: `Komplain Pesanan ${row.order.orderNumber}`,
+            paragraphs: [
+              `${row.client.name} mengajukan komplain untuk pesanan ${row.order.orderNumber}.`,
+              input.description,
+            ],
+            previews: input.imageUrls.map((url, idx) => ({
+              kind: 'image' as const,
+              label: `Foto Bukti Komplain ${idx + 1}`,
+              url,
+            })),
+            cta: {
+              label: 'Tindak Lanjuti di Dashboard Admin',
+              url: `${env.WEB_APP_URL}/admin/orders/${row.order.id}`,
+            },
+          }),
         });
       }
 
@@ -213,8 +229,23 @@ export function createAdminComplaintRoutes() {
         await sendEmailSafe({
           to: client.email,
           subject: `[${company.name}] Update Komplain — ${order.orderNumber}`,
-          html: `<p>Status komplain Anda untuk pesanan <strong>${order.orderNumber}</strong>: <strong>${input.status}</strong></p>
-                 <p>Catatan: ${input.resolutionNote}</p>`,
+          html: renderEmailHtml({
+            companyName: company.name,
+            badge: {
+              label: input.status,
+              tone: input.status === 'RESOLVED' ? 'success' : input.status === 'REJECTED' ? 'danger' : 'warning',
+            },
+            title: `Pembaruan Komplain ${order.orderNumber}`,
+            greeting: `Halo ${client.name},`,
+            paragraphs: [
+              `Status komplain Anda untuk pesanan ${order.orderNumber} telah diperbarui.`,
+              `Catatan penyelesaian: ${input.resolutionNote}`,
+            ],
+            cta: {
+              label: 'Lihat Detail Pesanan',
+              url: `${env.WEB_APP_URL}/client/orders/${order.id}`,
+            },
+          }),
         });
       }
 

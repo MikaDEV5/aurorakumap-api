@@ -13,6 +13,8 @@ import {
   users,
 } from '../db/schema.js';
 import { sendEmailSafe } from '../lib/email.js';
+import { renderEmailHtml } from '../lib/email-templates.js';
+import { buildOrderInvoiceAttachment } from '../lib/invoice-attachment.js';
 import { requireAuth, requireRole, requireCompanyOwner } from '../middleware/auth.js';
 import { env } from '../env.js';
 import type { AppVariables } from '../app.js';
@@ -86,8 +88,26 @@ export function createClientPaymentRoutes() {
         await sendEmailSafe({
           to: adminEmail,
           subject: `[${row.company.name}] Bukti Bayar ${input.type} — ${row.order.orderNumber}`,
-          html: `<p>${row.client.name} mengunggah bukti pembayaran (${input.type}) sebesar <strong>Rp ${input.amount.toLocaleString('id-ID')}</strong>.</p>
-                 <p><a href="${env.WEB_APP_URL}/admin/orders/${row.order.id}">Validasi di Dashboard Admin</a></p>`,
+          html: renderEmailHtml({
+            companyName: row.company.name,
+            badge: { label: 'Perlu Validasi', tone: 'warning' },
+            title: `Bukti Pembayaran ${input.type} Diunggah`,
+            paragraphs: [
+              `${row.client.name} telah mengunggah bukti transfer untuk pesanan ${row.order.orderNumber}. Silakan periksa dan validasi.`,
+            ],
+            details: [
+              { label: 'Nomor Pesanan', value: row.order.orderNumber },
+              { label: 'Jenis', value: input.type },
+              { label: 'Nominal', value: `Rp ${input.amount.toLocaleString('id-ID')}` },
+            ],
+            previews: [
+              { kind: 'image', label: 'Bukti Transfer Client', url: input.proofUrl },
+            ],
+            cta: {
+              label: 'Validasi di Dashboard Admin',
+              url: `${env.WEB_APP_URL}/admin/orders/${row.order.id}`,
+            },
+          }),
         });
       }
 
@@ -184,12 +204,43 @@ export function createAdminPaymentRoutes() {
       .limit(1);
 
     if (client) {
+      const invoiceAttachment = await buildOrderInvoiceAttachment(result.order.id);
+      const remaining = Math.max(0, result.order.totalAmount - result.order.paidAmount);
       await sendEmailSafe({
         to: client.email,
         subject: `[${company.name}] Pembayaran Diverifikasi — ${result.order.orderNumber}`,
-        html: `<p>Pembayaran <strong>${payment.type}</strong> sebesar <strong>Rp ${payment.amount.toLocaleString('id-ID')}</strong> telah diverifikasi.</p>
-               <p>Status pesanan saat ini: <strong>${result.order.status}</strong></p>
-               <p><a href="${env.WEB_APP_URL}/client/orders/${result.order.id}">Lihat Detail Pesanan</a></p>`,
+        html: renderEmailHtml({
+          companyName: company.name,
+          badge: { label: 'Tervalidasi', tone: 'success' },
+          title: 'Pembayaran Berhasil Diverifikasi',
+          greeting: `Halo ${client.name},`,
+          paragraphs: [
+            `Pembayaran ${payment.type} sebesar Rp ${payment.amount.toLocaleString('id-ID')} telah kami verifikasi. Invoice terbaru dalam format PDF kami lampirkan pada email ini.`,
+          ],
+          details: [
+            { label: 'Nomor Pesanan', value: result.order.orderNumber },
+            { label: 'Status Pesanan', value: result.order.status },
+            { label: 'Sudah Dibayar', value: `Rp ${result.order.paidAmount.toLocaleString('id-ID')}` },
+            { label: 'Sisa Tagihan', value: `Rp ${remaining.toLocaleString('id-ID')}` },
+          ],
+          previews: [
+            { kind: 'image', label: 'Bukti Pembayaran', url: payment.proofUrl },
+            ...(invoiceAttachment
+              ? [
+                  {
+                    kind: 'pdf' as const,
+                    label: invoiceAttachment.filename,
+                    url: `${env.WEB_APP_URL}/client/orders/${result.order.id}`,
+                  },
+                ]
+              : []),
+          ],
+          cta: {
+            label: 'Lihat Detail Pesanan',
+            url: `${env.WEB_APP_URL}/client/orders/${result.order.id}`,
+          },
+        }),
+        attachments: invoiceAttachment ? [invoiceAttachment] : undefined,
       });
     }
 
@@ -246,9 +297,27 @@ export function createAdminPaymentRoutes() {
         await sendEmailSafe({
           to: client.email,
           subject: `[${company.name}] Pembayaran Ditolak — ${order.orderNumber}`,
-          html: `<p>Maaf, bukti pembayaran <strong>${payment.type}</strong> untuk pesanan <strong>${order.orderNumber}</strong> ditolak.</p>
-                 <p>Alasan: ${rejectionReason}</p>
-                 <p>Silakan unggah ulang bukti pembayaran yang valid di Dashboard Client.</p>`,
+          html: renderEmailHtml({
+            companyName: company.name,
+            badge: { label: 'Ditolak', tone: 'danger' },
+            title: 'Bukti Pembayaran Perlu Diunggah Ulang',
+            greeting: `Halo ${client.name},`,
+            paragraphs: [
+              `Maaf, bukti pembayaran ${payment.type} untuk pesanan ${order.orderNumber} belum dapat kami verifikasi.`,
+              'Silakan unggah ulang bukti transfer yang jelas melalui Dashboard Client.',
+            ],
+            details: [
+              { label: 'Nomor Pesanan', value: order.orderNumber },
+              { label: 'Alasan Penolakan', value: rejectionReason },
+            ],
+            previews: [
+              { kind: 'image', label: 'Bukti yang Ditolak', url: payment.proofUrl },
+            ],
+            cta: {
+              label: 'Upload Ulang Bukti Bayar',
+              url: `${env.WEB_APP_URL}/client/orders/${order.id}`,
+            },
+          }),
         });
       }
 

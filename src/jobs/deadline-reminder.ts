@@ -3,6 +3,8 @@ import { db } from '../db/index.js';
 import { companies, notifications, orders, users } from '../db/schema.js';
 import { classifyDeadline } from '../domain/order-state.js';
 import { sendEmailSafe, type Mailer } from '../lib/email.js';
+import { renderEmailHtml } from '../lib/email-templates.js';
+import { env } from '../env.js';
 
 export async function runDeadlineReminders(
   now: Date = new Date(),
@@ -77,11 +79,31 @@ export async function runDeadlineReminders(
         {
           to: recipient,
           subject: `[${company.name}] Ringkasan Deadline: ${entry.overdue.length} Terlambat, ${entry.dueSoon.length} Mendekati`,
-          html: `<p>Ringkasan deadline harian untuk <strong>${company.name}</strong>:</p>
-                 <ul>
-                   <li>Terlambat (${entry.overdue.length}): ${entry.overdue.map((o) => o.orderNumber).join(', ') || '-'}</li>
-                   <li>Mendekati H-3 (${entry.dueSoon.length}): ${entry.dueSoon.map((o) => o.orderNumber).join(', ') || '-'}</li>
-                 </ul>`,
+          html: renderEmailHtml({
+            companyName: company.name,
+            badge: {
+              label: entry.overdue.length > 0 ? 'Perlu Tindakan Segera' : 'Pengingat Deadline',
+              tone: entry.overdue.length > 0 ? 'danger' : 'warning',
+            },
+            title: 'Ringkasan Deadline Harian',
+            paragraphs: [
+              'Berikut daftar pesanan yang sudah melewati jatuh tempo atau mendekati deadline (H-3) untuk segera diprioritaskan.',
+            ],
+            details: [
+              {
+                label: `Terlambat (${entry.overdue.length})`,
+                value: entry.overdue.map((o) => o.orderNumber).join(', ') || '-',
+              },
+              {
+                label: `Mendekati H-3 (${entry.dueSoon.length})`,
+                value: entry.dueSoon.map((o) => o.orderNumber).join(', ') || '-',
+              },
+            ],
+            cta: {
+              label: 'Buka Dashboard Admin',
+              url: `${env.WEB_APP_URL}/admin`,
+            },
+          }),
         },
         mailer,
       );
