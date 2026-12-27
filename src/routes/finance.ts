@@ -15,6 +15,8 @@ const createAdjustmentSchema = z.object({
   reason: z.string().min(3).max(500),
 });
 
+const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 function parseDateBound(raw: string | undefined, endOfDay: boolean): Date | null {
   if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
   const iso = endOfDay ? `${raw}T23:59:59.999Z` : `${raw}T00:00:00.000Z`;
@@ -131,13 +133,24 @@ export function createFinanceRoutes() {
       const input = c.req.valid('json');
 
       const [order] = await db
-        .select({ id: orders.id, paidAmount: orders.paidAmount })
+        .select({
+          id: orders.id,
+          paidAmount: orders.paidAmount,
+          deliveredAt: orders.deliveredAt,
+        })
         .from(orders)
         .where(and(eq(orders.id, orderId), eq(orders.companyId, company.id)))
         .limit(1);
 
       if (!order) {
         return c.json({ error: 'Order not found' }, 404);
+      }
+
+      if (order.deliveredAt && Date.now() - order.deliveredAt.getTime() > ONE_WEEK_MS) {
+        return c.json(
+          { error: 'Batas waktu pencatatan retur/refund (7 hari setelah diterima) telah berakhir' },
+          409,
+        );
       }
 
       if (input.type === 'REFUND') {
