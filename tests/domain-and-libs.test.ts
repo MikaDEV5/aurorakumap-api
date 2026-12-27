@@ -57,6 +57,28 @@ describe('pricing calculator', () => {
         shippingCost: 0,
         taxAmount: 0,
         paymentScheme: 'DP',
+        dpAmount: 29999,
+      }),
+    ).toThrow(/at least 30%/);
+
+    expect(
+      calculateOrderTotals({
+        items: [{ quantity: 10, unitPrice: 10000 }],
+        discountAmount: 0,
+        shippingCost: 0,
+        taxAmount: 0,
+        paymentScheme: 'DP',
+        dpAmount: 30000,
+      }).dpAmount,
+    ).toBe(30000);
+
+    expect(() =>
+      calculateOrderTotals({
+        items: [{ quantity: 10, unitPrice: 10000 }],
+        discountAmount: 0,
+        shippingCost: 0,
+        taxAmount: 0,
+        paymentScheme: 'DP',
         dpAmount: 200000,
       }),
     ).toThrow(/DP amount cannot exceed total amount/);

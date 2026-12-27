@@ -22,6 +22,13 @@ export type PricingResult = {
   itemTotals: number[];
 };
 
+export const MIN_DP_PERCENTAGE = 0.3;
+
+export function calculateMinimumDp(totalAmount: number): number {
+  if (totalAmount <= 0) return 0;
+  return Math.ceil(totalAmount * MIN_DP_PERCENTAGE);
+}
+
 export function calculateOrderTotals(input: PricingInput): PricingResult {
   if (input.items.length === 0) {
     throw new DomainError(400, 'Order must contain at least one item');
@@ -53,6 +60,13 @@ export function calculateOrderTotals(input: PricingInput): PricingResult {
   if (input.paymentScheme === 'DP') {
     if (!Number.isFinite(input.dpAmount) || input.dpAmount <= 0) {
       throw new DomainError(400, 'DP amount must be greater than zero');
+    }
+    const minDp = calculateMinimumDp(totalAmount);
+    if (Math.round(input.dpAmount) < minDp) {
+      throw new DomainError(
+        400,
+        `DP amount must be at least 30% of total amount (minimum Rp ${minDp.toLocaleString('id-ID')})`,
+      );
     }
     if (input.dpAmount > totalAmount) {
       throw new DomainError(400, 'DP amount cannot exceed total amount');
