@@ -102,6 +102,12 @@ export function createCompanyRoutes() {
     },
   );
 
+  router.delete('/:companyId', requireCompanyOwner, async (c) => {
+    const companyId = c.req.param('companyId');
+    await db.delete(companies).where(eq(companies.id, companyId));
+    return c.json({ ok: true, deletedId: companyId });
+  });
+
   return router;
 }
 
