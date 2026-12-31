@@ -22,6 +22,10 @@ export const auth = betterAuth({
     enabled: true,
     disableSignUp: true,
   },
+  session: {
+    expiresIn: 60 * 60 * 24, // 1 day
+    updateAge: 60 * 60 * 24, // refresh after 1 day
+  },
   user: {
     additionalFields: {
       role: {
